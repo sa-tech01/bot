@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OpenRouter Chatbot</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        body {
+            background-color: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        #chat-container {
+            width: 400px;
+            max-width: 100%;
+            height: 600px;
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .chat-header {
+            background: #007bff;
+            color: white;
+            padding: 15px;
+            text-align: center;
+            font-size: 1.2em;
+            font-weight: bold;
+        }
+        #chat-box {
+            flex: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .message {
+            max-width: 80%;
+            padding: 10px 15px;
+            border-radius: 15px;
+            line-height: 1.4;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+        }
+        .user-message {
+            background: #007bff;
+            color: white;
+            align-self: flex-end;
+            border-bottom-right-radius: 2px;
+        }
+        .bot-message {
+            background: #e4e6eb;
+            color: black;
+            align-self: flex-start;
+            border-bottom-left-radius: 2px;
+        }
+        .input-area {
+            display: flex;
+            padding: 15px;
+            background: #ffffff;
+            border-top: 1px solid #ddd;
+        }
+        #user-input {
+            flex: 1;
+            padding: 10px 15px;
+            border: 1px solid #ddd;
+            border-radius: 20px;
+            outline: none;
+            font-size: 1em;
+        }
+        #user-input:focus {
+            border-color: #007bff;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 0 20px;
+            margin-left: 10px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .typing {
+            font-style: italic;
+            color: #888;
+            font-size: 0.9em;
+        }
+    </style>
+</head>
+<body>
+
+<div id="chat-container">
+    <div class="chat-header">AI Assistant</div>
+    <div id="chat-box">
+        <div class="message bot-message">Hello! How can I help you today?</div>
+    </div>
+    <div class="input-area">
+        <input type="text" id="user-input" placeholder="Type your message..." autocomplete="off">
+        <button onclick="sendMessage()">Send</button>
+    </div>
+</div>
+
+<script>
+    // --- CONFIGURATION ---
+    // Replace with your actual OpenRouter API key
+    const OPENROUTER_API_KEY = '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'; 
+    
+    // You can change the model here (e.g., openai/gpt-3.5-turbo, google/gemini-pro)
+    // The current one is a free Llama 3 model available on OpenRouter
+    const AI_MODEL = 'tencent/hy3-preview:free'; 
+
+    // Conversation history to maintain context
+    let conversationHistory =[
+        { role: "system", content: "You are a helpful, friendly AI assistant." }
+    ];
+
+    const chatBox = document.getElementById('chat-box');
+    const userInput = document.getElementById('user-input');
+
+    // Allow sending message by pressing 'Enter'
+    userInput.addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') {
+            sendMessage();
+        }
+    });
+
+    async function sendMessage() {
+        const text = userInput.value.trim();
+        if (!text) return;
+
+        // 1. Display User Message
+        appendMessage(text, 'user-message');
+        userInput.value = '';
+
+        // Add to conversation history
+        conversationHistory.push({ role: "user", content: text });
+
+        // 2. Display 'Typing...' Indicator
+        const typingIndicator = appendMessage('Typing...', 'bot-message typing');
+
+        // 3. Call OpenRouter API
+        try {
+            const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${OPENROUTER_API_KEY}`,
+                    'HTTP-Referer': window.location.href, // Recommended by OpenRouter
+                    'X-Title': 'My Local Chatbot', // Recommended by OpenRouter
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    model: AI_MODEL,
+                    messages: conversationHistory
+                })
+            });
+
+            const data = await response.json();
+
+            // Remove typing indicator
+            chatBox.removeChild(typingIndicator);
+
+            if (data.choices && data.choices.length > 0) {
+                const botReply = data.choices[0].message.content;
+                
+                // Display Bot Reply
+                appendMessage(botReply, 'bot-message');
+                
+                // Add to conversation history
+                conversationHistory.push({ role: "assistant", content: botReply });
+            } else {
+                appendMessage("Sorry, I received an invalid response.", 'bot-message');
+                console.error("API Error Data:", data);
+            }
+
+        } catch (error) {
+            chatBox.removeChild(typingIndicator);
+            appendMessage("Error: Could not connect to the API. Check your API key and internet connection.", 'bot-message');
+            console.error("Fetch Error:", error);
+        }
+    }
+
+    // Helper function to add messages to the chat interface
+    function appendMessage(text, className) {
+        const messageDiv = document.createElement('div');
+        messageDiv.className = `message ${className}`;
+        messageDiv.innerText = text; // innerText is safer against XSS than innerHTML
+        chatBox.appendChild(messageDiv);
+        
+        // Auto-scroll to the bottom
+        chatBox.scrollTop = chatBox.scrollHeight;
+        
+        return messageDiv;
+    }
+</script>
+
+</body>
+</html>
